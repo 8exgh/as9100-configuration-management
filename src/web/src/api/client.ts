@@ -1,0 +1,130 @@
+/**
+ * The one place the read-your-write contract lives (spec §9.1).
+ *
+ * Every command returns the global `eventSequence` of its last event. We remember the highest one
+ * seen and pass it to every subsequent query as `minEventSequence`, so a query never returns a
+ * projection that predates a command this session already issued.
+ */
+
+let bearerToken: string | null = null
+let lastEventSequence: number | null = null
+
+export function setBearerToken(token: string | null): void {
+  bearerToken = token
+}
+
+export function getLastEventSequence(): number | null {
+  return lastEventSequence
+}
+
+/** Errors carrying the API's status code, so the UI can explain 403/409/413/422 specifically. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message)
+  }
+
+  /** Plain-language message keyed off the spec's status-code conventions (§7.1). */
+  get friendlyMessage(): string {
+    switch (this.status) {
+      case 401:
+        return 'Not signed in. Pick a user above.'
+      case 403:
+        return `Your role does not permit this. ${this.message}`
+      case 404:
+        return 'That item or revision no longer exists.'
+      case 409:
+        return `Invalid state transition. ${this.message}`
+      case 413:
+        return 'That file is too large (limit is 10 MB).'
+      case 422:
+        return `Segregation of duties: ${this.message}`
+      case 504:
+        return 'Timed out waiting for the read model to catch up.'
+      default:
+        return this.message
+    }
+  }
+}
+
+function headers(extra: Record<string, string> = {}): Record<string, string> {
+  return bearerToken ? { ...extra, Authorization: `Bearer ${bearerToken}` } : extra
+}
+
+async function toError(response: Response): Promise<ApiError> {
+  let detail = response.statusText
+  try {
+    const body = await response.json()
+    detail = body.detail ?? body.error ?? detail
+  } catch {
+    // Non-JSON error body; the status code carries the meaning.
+  }
+  return new ApiError(response.status, detail)
+}
+
+function noteEventSequence(sequence: number | undefined): void {
+  if (typeof sequence === 'number') {
+    lastEventSequence = Math.max(lastEventSequence ?? 0, sequence)
+  }
+}
+
+/** Appends the read-your-write barrier to a query URL. */
+function withBarrier(path: string): string {
+  if (lastEventSequence === null) return path
+  return `${path}${path.includes('?') ? '&' : '?'}minEventSequence=${lastEventSequence}`
+}
+
+export async function query<T>(path: string): Promise<T> {
+  const response = await fetch(withBarrier(path), { headers: headers() })
+  if (!response.ok) throw await toError(response)
+  return (await response.json()) as T
+}
+
+export interface CommandResult {
+  eventSequence: number
+  [key: string]: unknown
+}
+
+export async function command(path: string, body?: unknown): Promise<CommandResult> {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: headers({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(body ?? {}),
+  })
+  if (!response.ok) throw await toError(response)
+
+  const result = (await response.json()) as CommandResult
+  noteEventSequence(result.eventSequence)
+  return result
+}
+
+export async function upload(path: string, file: File): Promise<CommandResult> {
+  const form = new FormData()
+  form.append('file', file)
+
+  const response = await fetch(path, { method: 'POST', headers: headers(), body: form })
+  if (!response.ok) throw await toError(response)
+
+  const result = (await response.json()) as CommandResult
+  noteEventSequence(result.eventSequence)
+  return result
+}
+
+/** Fetches a blob through the bearer-authenticated API and hands it to the browser to save. */
+export async function download(path: string, fallbackName: string): Promise<void> {
+  const response = await fetch(withBarrier(path), { headers: headers() })
+  if (!response.ok) throw await toError(response)
+
+  const disposition = response.headers.get('Content-Disposition') ?? ''
+  const named = /filename="?([^";]+)"?/.exec(disposition)
+  const blob = await response.blob()
+
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = named?.[1] ?? fallbackName
+  anchor.click()
+  URL.revokeObjectURL(url)
+}

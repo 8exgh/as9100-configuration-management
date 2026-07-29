@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:17
+    container_name: as9100-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: as9100
+    ports:
+      - "5432:5432"
+    volumes:
+      - as9100-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d as9100"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  as9100-pgdata:
