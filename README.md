@@ -1,9 +1,16 @@
 # AS9100 Configuration Management — Controlled Item Register (MVP)
 
+[![CI](https://github.com/8exgh/as9100-configuration-management/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/8exgh/as9100-configuration-management/actions/workflows/ci.yml)
+
+Created by **8Examples Inc.**, Sean Bennett.
+
 The identification and status-accounting spine of an AS9100 configuration-management system:
 unique identification of controlled documents and parts, revision control with a formal approval
 lifecycle, segregation of duties, permanent retention of superseded revisions, and a complete
 audit trail — the event stream itself.
+
+![The controlled item register — documents and parts in every lifecycle state, with the Quality
+Manual's revision history open](docs/screenshots/register.png)
 
 Built as CQRS + event sourcing in the Adam Dymitruk / Martin Dilger style: commands load the whole
 aggregate stream and append events, queries project an in-memory read model on invocation, and an
@@ -11,19 +18,55 @@ in-process background processor closes the loop by polling a query and issuing a
 
 ## Running it
 
+For development — postgres in Docker, API and SPA on the host with hot reload:
+
 ```bash
 docker compose up -d                      # postgres:17 on :5432
 dotnet run --project src/AS9100.Api       # http://localhost:5080, OpenAPI at /openapi/v1.json
 cd src/web && npm install && npm run dev  # http://localhost:5173
 ```
 
+Or fully dockerized — API image plus the SPA built and served by nginx (which takes over the
+dev-server's proxying role, so the browser still sees one origin):
+
 ```bash
-dotnet test    # 38 aggregate specs + 20 integration tests (needs Docker for Testcontainers)
+docker compose --profile full up --build  # http://localhost:8080 (override with WEB_PORT=…)
 ```
 
 The SPA has a persona switcher — alice (Author), bob (Approver), carol (Reviewer), dave
 (Author + Approver), erin (Admin). Switching between them is how you exercise segregation of
 duties by hand: dave can normally approve, but his own revision is refused with 422.
+
+![The approver's queue — bob sees alice's Wing Bracket submission waiting on
+him](docs/screenshots/approval-queue.png)
+
+## Testing
+
+```bash
+dotnet test    # 38 aggregate specs + 20 integration tests (needs Docker for Testcontainers)
+```
+
+The Playwright end-to-end suite runs against the real deployed stack — ephemeral postgres, the
+published API container, the nginx-served SPA, and a browser driving the UI through register →
+attach → submit → approve/reject → supersede → auto-obsolete, plus the segregation-of-duties
+refusals (422/403) straight at the API. This is exactly what CI runs, and the e2e container's
+exit code is the suite's verdict:
+
+```bash
+docker compose -f docker-compose.e2e.yml --profile test up --build --exit-code-from e2e
+```
+
+To iterate on the tests locally against that same stack:
+
+```bash
+docker compose -f docker-compose.e2e.yml up --build -d postgres api web   # web on :8080
+cd tests/e2e && npm install && npx playwright install chromium
+E2E_BASE_URL=http://localhost:8080 npm test
+E2E_BASE_URL=http://localhost:8080 npm run screenshots   # regenerates docs/screenshots/
+```
+
+![One item's full history — revision A obsoleted on supersession, B current-approved, C in
+draft with its own attachment](docs/screenshots/item-detail.png)
 
 ## Architecture
 

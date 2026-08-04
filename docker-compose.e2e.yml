@@ -1,0 +1,49 @@
+# The dockerized end-to-end environment: an ephemeral postgres (no volume — every run starts
+# from an empty event store), the API, the nginx-served SPA, and the Playwright runner.
+#
+#   docker compose -f docker-compose.e2e.yml up --build -d postgres api web   # just the stack, web on :8080
+#   docker compose -f docker-compose.e2e.yml --profile test up --build --exit-code-from e2e
+#
+# The second form is what CI runs; the e2e container's exit code is the suite's verdict.
+name: as9100-e2e
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: as9100
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d as9100"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build: ./src/AS9100.Api
+    environment:
+      # Development is what maps /auth/dev-token — the stack is not deployable as-is by design.
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__EventStore: Host=postgres;Port=5432;Database=as9100;Username=postgres;Password=postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    build: ./src/web
+    ports:
+      - "${E2E_WEB_PORT:-8080}:80"
+    depends_on:
+      - api
+
+  e2e:
+    profiles: ["test"]
+    build: ./tests/e2e
+    environment:
+      E2E_BASE_URL: http://web
+    volumes:
+      - ./tests/e2e/test-results:/e2e/test-results
+      - ./tests/e2e/playwright-report:/e2e/playwright-report
+    depends_on:
+      - web

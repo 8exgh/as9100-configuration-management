@@ -1,0 +1,54 @@
+# Two jobs, both green before the badge at the top of the README is.
+#
+#   dotnet-tests — the 38 aggregate specs and 20 integration tests (Testcontainers spins the
+#                  postgres the integration tests need on the runner's Docker daemon).
+#   e2e          — the Playwright suite, run entirely inside the dockerized environment of
+#                  docker-compose.e2e.yml: ephemeral postgres, the published API image, the
+#                  nginx-served SPA, and a Playwright container driving a real browser.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  dotnet-tests:
+    name: Aggregate specs & integration tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: dotnet test
+        run: dotnet test AS9100.sln --logger "trx;LogFileName=results.trx"
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotnet-test-results
+          path: "**/TestResults/*.trx"
+
+  e2e:
+    name: Playwright e2e (dockerized)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Run the dockerized e2e suite
+        run: docker compose -f docker-compose.e2e.yml --profile test up --build --exit-code-from e2e
+
+      - name: Surface stack logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.e2e.yml logs postgres api web
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: tests/e2e/playwright-report
