@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { command } from '../../api/client'
 import type { PendingApproval } from '../../api/types'
 import { formatUtc } from '../../components/StatusBadge'
+import { useUserNames } from '../../auth/UserNames'
 
 /**
  * Spec §9 `GetPendingMyApproval` plus the approve/reject commands.
@@ -41,6 +42,7 @@ function QueueEntry({
   onChanged: () => void
   onError: (error: unknown) => void
 }) {
+  const { nameOf } = useUserNames()
   const [busy, setBusy] = useState(false)
   const [rejecting, setRejecting] = useState(false)
   const [reason, setReason] = useState('')
@@ -68,7 +70,7 @@ function QueueEntry({
         <span className="muted"> — {entry.itemTitle}</span>
       </div>
       <div className="muted small">
-        by {entry.authorUserId} · submitted {formatUtc(entry.submittedUtc)}
+        by {nameOf(entry.authorUserId)} · submitted {formatUtc(entry.submittedUtc)}
       </div>
       {entry.changeDescription && <div className="change-desc">{entry.changeDescription}</div>}
 

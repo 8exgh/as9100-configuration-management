@@ -1,36 +1,22 @@
+# All state is SQLite under /app/data — master.db (organizations + accounts) beside one event
+# database per organization — so the stack is just the API and the nginx-served SPA:
+#
+#   docker compose up --build    # http://localhost:8080 (override with WEB_PORT=…)
+#
+# For host development run the API and SPA directly instead (no containers needed):
+#
+#   dotnet run --project src/AS9100.Api       # http://localhost:5080, data in ./data
+#   cd src/web && npm install && npm run dev  # http://localhost:5173
 services:
-  postgres:
-    image: postgres:17
-    container_name: as9100-postgres
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: as9100
-    ports:
-      - "5432:5432"
-    volumes:
-      - as9100-pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d as9100"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-
-  # `docker compose --profile full up --build` runs the whole stack in containers:
-  # the API plus the SPA served by nginx on http://localhost:8080. The default
-  # `docker compose up -d` still starts postgres alone for local `dotnet run` development.
   api:
-    profiles: ["full"]
     build: ./src/AS9100.Api
     environment:
       ASPNETCORE_ENVIRONMENT: Development
-      ConnectionStrings__EventStore: Host=postgres;Port=5432;Database=as9100;Username=postgres;Password=postgres
-    depends_on:
-      postgres:
-        condition: service_healthy
+      Storage__DataDirectory: /app/data
+    volumes:
+      - as9100-data:/app/data
 
   web:
-    profiles: ["full"]
     build: ./src/web
     ports:
       - "${WEB_PORT:-8080}:80"
@@ -38,4 +24,4 @@ services:
       - api
 
 volumes:
-  as9100-pgdata:
+  as9100-data:

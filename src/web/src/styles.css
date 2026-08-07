@@ -86,14 +86,29 @@ button.secondary { background: #fff; border-color: var(--line); }
 button.danger { background: #fff; border-color: var(--danger); color: var(--danger); }
 button.link { background: none; border: none; color: var(--accent); padding: 0 4px; text-decoration: underline; }
 
-.user-switcher { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.user-switcher .label { font-size: 12px; color: var(--muted); margin-right: 4px; }
-.persona {
-  display: flex; flex-direction: column; align-items: flex-start;
-  background: #fff; border: 1px solid var(--line); line-height: 1.25;
+.session-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.session-user {
+  display: flex; flex-direction: column; align-items: flex-end;
+  line-height: 1.25; margin-right: 4px;
 }
-.persona.active { border-color: var(--accent); background: #e6eefb; }
-.persona .roles { font-size: 11px; color: var(--muted); }
+.session-user .roles { font-size: 11px; color: var(--muted); }
+
+.auth-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.auth-card { width: 100%; max-width: 420px; }
+.auth-card h1 { margin: 0 0 4px; font-size: 18px; }
+.auth-tabs { display: flex; gap: 0; margin: 16px 0 12px; border-bottom: 1px solid var(--line); }
+.auth-tab {
+  background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0;
+  padding: 8px 12px; color: var(--muted); font-weight: 600;
+}
+.auth-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.field input { font-weight: 400; color: var(--ink); }
+
+.create-user { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.role-check { display: inline-flex; gap: 4px; align-items: center; margin-right: 10px; font-size: 13px; white-space: nowrap; }
+.role-check input { margin: 0; }
+table.users td { vertical-align: middle; }
 
 .error {
   background: #fdecea; border: 1px solid #f5c2be; color: var(--danger);

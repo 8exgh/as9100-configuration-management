@@ -1,7 +1,7 @@
 /**
  * Waits until the stack is actually up before any test runs: /health is proxied through the
- * web tier to the API, so one poll proves web, api and postgres (schema init happens on API
- * start) are all ready. This is what lets `docker compose up` start the e2e container without
+ * web tier to the API, so one poll proves web and api (master-db init happens on API start)
+ * are both ready. This is what lets `docker compose up` start the e2e container without
  * ordering guarantees beyond "the containers exist".
  */
 export default async function globalSetup(): Promise<void> {

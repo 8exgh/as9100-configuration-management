@@ -9,7 +9,7 @@ namespace AS9100.Api.EventStore;
 /// event sequence. Every stream-bound command slice runs through here, so none of them repeat
 /// concurrency handling or status mapping.
 /// </summary>
-public sealed class CommandExecutor(PostgresEventStore store)
+public sealed class CommandExecutor(SqliteEventStore store)
 {
     /// <param name="decide">
     /// Pure validation over the rehydrated state. Runs <em>before</em> the append transaction, so a

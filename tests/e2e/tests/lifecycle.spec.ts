@@ -3,20 +3,23 @@ import {
   actAs,
   approveFromQueue,
   detailPanel,
-  openApp,
+  openAppAs,
   queueEntry,
   registerItem,
   registerRow,
+  setupOrg,
   submitOpenRevisionForReview,
   uniqueTitle,
 } from './helpers'
 
 test('author registers, attaches, submits; approver approves; register shows the approved revision', async ({
   page,
+  request,
 }) => {
+  const org = await setupOrg(request)
   const title = uniqueTitle('Quality Manual')
 
-  await openApp(page)
+  await openAppAs(page, org, 'alice')
 
   // alice (Author) registers a document — the controlled ID is system-assigned.
   await registerItem(page, title, 'Document', 'Initial issue for e2e.')
@@ -37,7 +40,7 @@ test('author registers, attaches, submits; approver approves; register shows the
   await submitOpenRevisionForReview(page)
 
   // bob (Approver) finds it in his queue and approves.
-  await actAs(page, 'bob')
+  await actAs(page, org, 'bob')
   await expect(queueEntry(page, title)).toContainText('by alice')
   await approveFromQueue(page, title)
 
@@ -48,17 +51,19 @@ test('author registers, attaches, submits; approver approves; register shows the
 
 test('approver rejects with a reason; the revision returns to Draft for rework and resubmission', async ({
   page,
+  request,
 }) => {
+  const org = await setupOrg(request)
   const title = uniqueTitle('Wing Bracket')
   const reason = 'Missing torque spec on fastener callout.'
 
-  await openApp(page)
+  await openAppAs(page, org, 'alice')
   await registerItem(page, title, 'Part')
   await expect(detailPanel(page)).toContainText(/PRT-\d+/)
   await submitOpenRevisionForReview(page)
 
   // bob rejects, and a reason is mandatory.
-  await actAs(page, 'bob')
+  await actAs(page, org, 'bob')
   const entry = queueEntry(page, title)
   await entry.getByRole('button', { name: 'Reject' }).click()
   await expect(entry.getByRole('button', { name: 'Confirm reject' })).toBeDisabled()
@@ -68,7 +73,7 @@ test('approver rejects with a reason; the revision returns to Draft for rework a
 
   // Rejection returns the revision to Draft (spec §10): alice sees the reason verbatim on
   // revision A, which is open for rework — so no new revision can be started.
-  await actAs(page, 'alice')
+  await actAs(page, org, 'alice')
   await registerRow(page, title).click()
   await expect(detailPanel(page)).toContainText(`Rejected: ${reason}`)
   await expect(detailPanel(page).locator('tbody tr')).toHaveCount(1)
@@ -79,34 +84,36 @@ test('approver rejects with a reason; the revision returns to Draft for rework a
 
   // She reworks and resubmits the same revision, and this time bob approves it.
   await submitOpenRevisionForReview(page)
-  await actAs(page, 'bob')
+  await actAs(page, org, 'bob')
   await approveFromQueue(page, title)
   await expect(registerRow(page, title)).toContainText('Approved')
 })
 
 test('approving revision B supersedes A, and the background processor obsoletes it', async ({
   page,
+  request,
 }) => {
+  const org = await setupOrg(request)
   const title = uniqueTitle('Process Spec')
 
-  await openApp(page)
+  await openAppAs(page, org, 'alice')
   await registerItem(page, title)
   await submitOpenRevisionForReview(page)
-  await actAs(page, 'bob')
+  await actAs(page, org, 'bob')
   await approveFromQueue(page, title)
 
   // alice raises revision B against the approved item and submits it.
-  await actAs(page, 'alice')
+  await actAs(page, org, 'alice')
   await registerRow(page, title).click()
   await detailPanel(page).getByRole('button', { name: 'Create next revision' }).click()
   await submitOpenRevisionForReview(page)
 
-  await actAs(page, 'bob')
+  await actAs(page, org, 'bob')
   await approveFromQueue(page, title)
 
   // Back on the item: B is current, and A — superseded — is auto-obsoleted within a tick or
   // two of the server-side processor. The obsolete row stays in the history forever.
-  await actAs(page, 'alice')
+  await actAs(page, org, 'alice')
   await registerRow(page, title).click()
   await expect(detailPanel(page)).toContainText('Obsolete')
   await expect(detailPanel(page).locator('.current-marker')).toHaveCount(1)

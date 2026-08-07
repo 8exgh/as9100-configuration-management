@@ -1,15 +1,34 @@
 import { useCallback, useEffect, useState } from 'react'
+import { UsersPage } from './admin/UsersPage'
 import { ApiError, getLastEventSequence, query } from './api/client'
 import type { ItemDetail, PendingApproval, RegisterRow, SupersededApprovedRevision } from './api/types'
-import { UserSwitcher, useCurrentPersona } from './auth/UserSwitcher'
+import { AuthGate } from './auth/AuthGate'
+import { useAuth } from './auth/AuthContext'
+import { UserNamesProvider } from './auth/UserNames'
 import { ApprovalQueue } from './slices/approvalQueue/ApprovalQueue'
 import { ItemDetailPanel } from './slices/itemDetail/ItemDetail'
 import { RegisterItemForm } from './slices/register/RegisterItemForm'
 import { RegisterList } from './slices/register/RegisterList'
 
-export default function App() {
-  const { persona, setPersona, ready } = useCurrentPersona()
+type View = 'register' | 'users'
 
+export default function App() {
+  const { session, ready } = useAuth()
+
+  if (!ready) return null
+  if (!session) return <AuthGate />
+
+  return (
+    <UserNamesProvider>
+      <SignedInApp key={session.userId} />
+    </UserNamesProvider>
+  )
+}
+
+function SignedInApp() {
+  const { session, signOut, isAdmin } = useAuth()
+
+  const [view, setView] = useState<View>('register')
   const [register, setRegister] = useState<RegisterRow[]>([])
   const [pending, setPending] = useState<PendingApproval[]>([])
   const [superseded, setSuperseded] = useState<SupersededApprovedRevision[]>([])
@@ -27,7 +46,6 @@ export default function App() {
    * was just issued, with no manual reload and no polling race (spec §9.1).
    */
   const refresh = useCallback(async () => {
-    if (!ready) return
     try {
       setRegister(await query<RegisterRow[]>('/api/register'))
       setPending(await query<PendingApproval[]>('/api/queries/pending-my-approval'))
@@ -36,14 +54,14 @@ export default function App() {
     } catch (thrown) {
       reportError(thrown)
     }
-  }, [ready, reportError])
+  }, [reportError])
 
   useEffect(() => {
     void refresh()
   }, [refresh])
 
   useEffect(() => {
-    if (!ready || selectedId === null) {
+    if (selectedId === null) {
       setDetail(null)
       return
     }
@@ -54,7 +72,7 @@ export default function App() {
         reportError(thrown)
       }
     })()
-  }, [ready, selectedId, register, reportError])
+  }, [selectedId, register, reportError])
 
   // The auto-obsolete processor runs server-side on a ~1s tick. While an item is mid-supersession
   // we poll so the register visibly settles without the user having to reload.
@@ -72,11 +90,30 @@ export default function App() {
         <div>
           <h1>AS9100 Controlled Item Register</h1>
           <p className="muted small">
-            CQRS + event sourcing · read model at event{' '}
+            {session!.organizationName} · read model at event{' '}
             <span className="mono">{getLastEventSequence() ?? '—'}</span>
           </p>
         </div>
-        <UserSwitcher persona={persona} onChange={setPersona} />
+        <div className="session-bar">
+          <div className="session-user">
+            <strong>{session!.displayName}</strong>
+            <span className="roles">{session!.roles.join(' + ')}</span>
+          </div>
+          {view === 'users' ? (
+            <button type="button" className="secondary" onClick={() => setView('register')}>
+              Register
+            </button>
+          ) : (
+            isAdmin && (
+              <button type="button" className="secondary" onClick={() => setView('users')}>
+                Users
+              </button>
+            )
+          )}
+          <button type="button" className="secondary" onClick={signOut}>
+            Sign out
+          </button>
+        </div>
       </header>
 
       {error && (
@@ -88,32 +125,38 @@ export default function App() {
         </div>
       )}
 
-      {superseded.length > 0 && (
-        <div className="notice">
-          Background processor is obsoleting {superseded.length} superseded revision
-          {superseded.length === 1 ? '' : 's'}…
-        </div>
+      {view === 'users' ? (
+        <UsersPage />
+      ) : (
+        <>
+          {superseded.length > 0 && (
+            <div className="notice">
+              Background processor is obsoleting {superseded.length} superseded revision
+              {superseded.length === 1 ? '' : 's'}…
+            </div>
+          )}
+
+          <main className="layout">
+            <section className="panel">
+              <h2>Register</h2>
+              <RegisterItemForm
+                onRegistered={(controlledItemId) => {
+                  setSelectedId(controlledItemId)
+                  void refresh()
+                }}
+              />
+              <RegisterList rows={register} selectedId={selectedId} onSelect={setSelectedId} />
+            </section>
+
+            <section className="panel">
+              <h2>Pending my approval</h2>
+              <ApprovalQueue pending={pending} onChanged={onChanged} onError={reportError} />
+            </section>
+          </main>
+
+          {detail && <ItemDetailPanel item={detail} onChanged={onChanged} onError={reportError} />}
+        </>
       )}
-
-      <main className="layout">
-        <section className="panel">
-          <h2>Register</h2>
-          <RegisterItemForm
-            onRegistered={(controlledItemId) => {
-              setSelectedId(controlledItemId)
-              void refresh()
-            }}
-          />
-          <RegisterList rows={register} selectedId={selectedId} onSelect={setSelectedId} />
-        </section>
-
-        <section className="panel">
-          <h2>Pending my approval</h2>
-          <ApprovalQueue pending={pending} onChanged={onChanged} onError={reportError} />
-        </section>
-      </main>
-
-      {detail && <ItemDetailPanel item={detail} onChanged={onChanged} onError={reportError} />}
     </div>
   )
 }

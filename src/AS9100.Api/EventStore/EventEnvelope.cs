@@ -6,7 +6,7 @@ namespace AS9100.Api.EventStore;
 /// An event that has been persisted. Envelope fields per spec §6.
 /// <paramref name="Payload"/> is the raw JSON element; slices read the fields they care about.
 /// The <c>blob</c> column is deliberately NOT carried here — attachment bytes are streamed
-/// straight from Postgres on download and never held in the in-memory read model.
+/// straight from the event database on download and never held in the in-memory read model.
 /// </summary>
 public sealed record EventEnvelope(
     long EventSequence,

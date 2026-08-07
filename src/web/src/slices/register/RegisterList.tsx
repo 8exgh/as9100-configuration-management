@@ -1,4 +1,5 @@
 import type { RegisterRow } from '../../api/types'
+import { useUserNames } from '../../auth/UserNames'
 import { StatusBadge } from '../../components/StatusBadge'
 
 /** Spec §9 `GetRegister` — the controlled item register. */
@@ -11,6 +12,7 @@ export function RegisterList({
   selectedId: string | null
   onSelect: (controlledItemId: string) => void
 }) {
+  const { nameOf } = useUserNames()
   if (rows.length === 0) {
     return <p className="empty">No controlled items yet. Register one to get started.</p>
   }
@@ -38,7 +40,7 @@ export function RegisterList({
               <td className="mono">{row.controlledId}</td>
               <td>{row.itemType}</td>
               <td>{row.title}</td>
-              <td>{row.ownerUserId}</td>
+              <td>{nameOf(row.ownerUserId)}</td>
               <td>
                 {row.approvedRevisionLabel ? (
                   <>

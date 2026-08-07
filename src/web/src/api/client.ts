@@ -8,9 +8,20 @@
 
 let bearerToken: string | null = null
 let lastEventSequence: number | null = null
+let onUnauthorized: (() => void) | null = null
 
 export function setBearerToken(token: string | null): void {
   bearerToken = token
+}
+
+/** Called on any authenticated 401 — an expired token or a disabled account ends the session. */
+export function setOnUnauthorized(callback: (() => void) | null): void {
+  onUnauthorized = callback
+}
+
+/** Event sequences are per-organization; call when the session changes so barriers don't leak across. */
+export function resetEventSequence(): void {
+  lastEventSequence = null
 }
 
 export function getLastEventSequence(): number | null {
@@ -30,7 +41,7 @@ export class ApiError extends Error {
   get friendlyMessage(): string {
     switch (this.status) {
       case 401:
-        return 'Not signed in. Pick a user above.'
+        return 'Your session has expired. Sign in again.'
       case 403:
         return `Your role does not permit this. ${this.message}`
       case 404:
@@ -54,6 +65,8 @@ function headers(extra: Record<string, string> = {}): Record<string, string> {
 }
 
 async function toError(response: Response): Promise<ApiError> {
+  if (response.status === 401) onUnauthorized?.()
+
   let detail = response.statusText
   try {
     const body = await response.json()
@@ -62,6 +75,24 @@ async function toError(response: Response): Promise<ApiError> {
     // Non-JSON error body; the status code carries the meaning.
   }
   return new ApiError(response.status, detail)
+}
+
+/** Authenticated GET returning JSON, without the read-your-write barrier (for auth/session calls). */
+export async function authenticatedJson(path: string): Promise<Record<string, any>> {
+  const response = await fetch(path, { headers: headers() })
+  if (!response.ok) throw await toError(response)
+  return (await response.json()) as Record<string, any>
+}
+
+/** Authenticated non-command mutation (admin PUT/POST); returns the JSON body. */
+export async function mutate(path: string, method: 'POST' | 'PUT', body: unknown): Promise<Record<string, any>> {
+  const response = await fetch(path, {
+    method,
+    headers: headers({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) throw await toError(response)
+  return (await response.json()) as Record<string, any>
 }
 
 function noteEventSequence(sequence: number | undefined): void {

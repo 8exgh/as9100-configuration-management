@@ -19,7 +19,7 @@ public static class DownloadAttachmentHandler
             Guid revisionId,
             long? minEventSequence,
             ReadModelStore readModel,
-            PostgresEventStore store,
+            SqliteEventStore store,
             CancellationToken ct) =>
         {
             (Guid EventId, string FileName, string ContentType)? attachment;

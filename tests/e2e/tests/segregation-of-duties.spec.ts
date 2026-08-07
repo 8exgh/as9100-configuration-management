@@ -1,12 +1,13 @@
 import { expect, test, type APIRequestContext } from '@playwright/test'
 import {
   actAs,
+  apiToken,
   approveFromQueue,
   auth,
-  devToken,
-  openApp,
+  openAppAs,
   queueEntry,
   registerItem,
+  setupOrg,
   submitOpenRevisionForReview,
   uniqueTitle,
 } from './helpers'
@@ -30,11 +31,11 @@ test('segregation of duties: an author-approver cannot approve their own revisio
   page,
   request,
 }) => {
+  const org = await setupOrg(request)
   const title = uniqueTitle('Fixture Plate')
 
   // dave holds Author + Approver. He authors and submits a revision through the UI…
-  await openApp(page)
-  await actAs(page, 'dave')
+  await openAppAs(page, org, 'dave')
   await registerItem(page, title)
   await submitOpenRevisionForReview(page)
 
@@ -43,7 +44,7 @@ test('segregation of duties: an author-approver cannot approve their own revisio
 
   // The UI refusing to offer the button is not the control — the command is. Straight at the
   // API, dave's self-approval is refused with 422 (segregation of duties, spec §5)…
-  const dave = await devToken(request, 'dave', ['Author', 'Approver'])
+  const dave = await apiToken(request, org, 'dave')
   const { controlledItemId, revisionId } = await findRevision(request, dave, title)
   const approvePath = `/api/items/${controlledItemId}/revisions/${revisionId}/approve`
 
@@ -51,11 +52,11 @@ test('segregation of duties: an author-approver cannot approve their own revisio
   expect(selfApproval.status()).toBe(422)
 
   // …a Reviewer without the Approver role is refused with 403 before any 422 can mislead…
-  const carol = await devToken(request, 'carol', ['Reviewer'])
+  const carol = await apiToken(request, org, 'carol')
   const wrongRole = await request.post(approvePath, { headers: auth(carol), data: {} })
   expect(wrongRole.status()).toBe(403)
 
   // …and an independent approver succeeds.
-  await actAs(page, 'bob')
+  await actAs(page, org, 'bob')
   await approveFromQueue(page, title)
 })

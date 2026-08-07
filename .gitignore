@@ -9,3 +9,6 @@ dist/
 .DS_Store
 test-results/
 playwright-report/
+
+# SQLite state written by local runs (master.db + per-tenant event databases)
+data/

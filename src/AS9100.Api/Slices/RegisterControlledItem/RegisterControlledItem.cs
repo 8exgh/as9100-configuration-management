@@ -36,7 +36,7 @@ public static class RegisterControlledItemHandler
     public static async Task<(CommandResult Result, Guid ControlledItemId)> HandleAsync(
         RegisterControlledItemRequest request,
         ICurrentUser user,
-        PostgresEventStore store,
+        SqliteEventStore store,
         CancellationToken ct)
     {
         if (Validate(request, user) is { } error)
@@ -94,7 +94,7 @@ public static class RegisterControlledItemHandler
         app.MapPost("/api/items", async (
             RegisterControlledItemRequest request,
             ICurrentUser user,
-            PostgresEventStore store,
+            SqliteEventStore store,
             CancellationToken ct) =>
         {
             var (result, controlledItemId) = await HandleAsync(request, user, store, ct);

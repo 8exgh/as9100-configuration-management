@@ -69,7 +69,7 @@ internal sealed class ItemStream
             UserId: userId,
             // Round-trip through JSON exactly as Postgres would, so the specs exercise the real
             // serialisation contract rather than an in-memory shortcut.
-            Payload: JsonSerializer.SerializeToElement(payload, payload.GetType(), PostgresEventStore.PayloadJsonOptions),
+            Payload: JsonSerializer.SerializeToElement(payload, payload.GetType(), SqliteEventStore.PayloadJsonOptions),
             HasBlob: eventType == EventTypes.AttachmentAttached));
 
         return this;

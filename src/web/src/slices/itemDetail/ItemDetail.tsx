@@ -1,6 +1,7 @@
 import { download } from '../../api/client'
 import type { ItemDetail as ItemDetailModel, RevisionDetail } from '../../api/types'
 import { formatUtc, StatusBadge } from '../../components/StatusBadge'
+import { useUserNames } from '../../auth/UserNames'
 import { AttachDocument } from '../attachDocument/AttachDocument'
 import { CreateRevision } from '../createRevision/CreateRevision'
 import { SubmitForReview } from '../submitForReview/SubmitForReview'
@@ -18,6 +19,7 @@ export function ItemDetailPanel({
   onChanged: () => void
   onError: (error: unknown) => void
 }) {
+  const { nameOf } = useUserNames()
   const openRevision = item.revisions.find((revision) => revision.status === 'Draft' || revision.status === 'UnderReview')
 
   return (
@@ -28,7 +30,7 @@ export function ItemDetailPanel({
             <span className="mono">{item.controlledId}</span> {item.title}
           </h2>
           <p className="muted">
-            {item.itemType} · owner {item.ownerUserId} · {item.revisions.length} revision
+            {item.itemType} · owner {nameOf(item.ownerUserId)} · {item.revisions.length} revision
             {item.revisions.length === 1 ? '' : 's'}
           </p>
         </div>
@@ -88,6 +90,7 @@ function RevisionRow({
   isCurrent: boolean
   onError: (error: unknown) => void
 }) {
+  const { nameOf } = useUserNames()
   const fetchAttachment = async () => {
     try {
       await download(
@@ -110,8 +113,8 @@ function RevisionRow({
         {revision.changeDescription || <span className="muted">—</span>}
         {revision.rejectionReason && <div className="rejection">Rejected: {revision.rejectionReason}</div>}
       </td>
-      <td>{revision.authorUserId}</td>
-      <td>{revision.approverUserId ?? <span className="muted">—</span>}</td>
+      <td>{nameOf(revision.authorUserId)}</td>
+      <td>{revision.approverUserId ? nameOf(revision.approverUserId) : <span className="muted">—</span>}</td>
       <td className="mono small">{formatUtc(revision.createdUtc)}</td>
       <td className="mono small">{formatUtc(revision.submittedUtc)}</td>
       <td className="mono small">{formatUtc(revision.approvedUtc)}</td>

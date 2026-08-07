@@ -15,7 +15,7 @@ public sealed class ReadModelTimeoutException(string message) : Exception(messag
 /// projected state, which keeps the projection logic (and its <c>minEventSequence</c> handling) in
 /// a single place. It holds metadata only; attachment bytes are never loaded here.
 /// </summary>
-public sealed class ReadModelStore(PostgresEventStore store)
+public sealed class ReadModelStore(SqliteEventStore store)
 {
     private const int BatchSize = 500;
     private static readonly TimeSpan WaitBudget = TimeSpan.FromSeconds(5);
@@ -91,7 +91,7 @@ public sealed class ReadModelStore(PostgresEventStore store)
 
     /// <summary>
     /// Drains the global feed into the projection. Safe to page with a plain "&gt; cursor" because
-    /// appends are serialised — see <c>PostgresEventStore.GlobalAppendLockKey</c>.
+    /// appends are serialised — the store holds its append lock for the whole append.
     /// </summary>
     private async Task ApplyPendingEventsAsync(CancellationToken ct)
     {

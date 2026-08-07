@@ -1,10 +1,10 @@
 # Two jobs, both green before the badge at the top of the README is.
 #
-#   dotnet-tests — the 38 aggregate specs and 20 integration tests (Testcontainers spins the
-#                  postgres the integration tests need on the runner's Docker daemon).
+#   dotnet-tests — the aggregate specs and integration tests (the integration tests host the
+#                  real app against a throwaway SQLite data directory — no containers needed).
 #   e2e          — the Playwright suite, run entirely inside the dockerized environment of
-#                  docker-compose.e2e.yml: ephemeral postgres, the published API image, the
-#                  nginx-served SPA, and a Playwright container driving a real browser.
+#                  docker-compose.e2e.yml: the published API image with ephemeral SQLite data,
+#                  the nginx-served SPA, and a Playwright container driving a real browser.
 name: CI
 
 on:
@@ -44,7 +44,7 @@ jobs:
 
       - name: Surface stack logs on failure
         if: failure()
-        run: docker compose -f docker-compose.e2e.yml logs postgres api web
+        run: docker compose -f docker-compose.e2e.yml logs api web
 
       - name: Upload Playwright report
         if: always()

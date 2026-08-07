@@ -1,3 +1,4 @@
+using System.Threading.RateLimiting;
 using AS9100.Api.Auth;
 using AS9100.Api.EventStore;
 using AS9100.Api.Processors;
@@ -14,21 +15,35 @@ using AS9100.Api.Slices.ObsoleteRevision;
 using AS9100.Api.Slices.RegisterControlledItem;
 using AS9100.Api.Slices.RejectRevision;
 using AS9100.Api.Slices.SubmitRevisionForReview;
+using AS9100.Api.Tenancy;
 using Microsoft.AspNetCore.Http.Features;
-using Npgsql;
+using Microsoft.AspNetCore.HttpOverrides;
 
 var builder = WebApplication.CreateBuilder(args);
 
-var connectionString = builder.Configuration.GetConnectionString("EventStore")
-    ?? "Host=localhost;Port=5432;Database=as9100;Username=postgres;Password=postgres";
+// All state lives under one directory: master.db (tenants + accounts) beside tenants/<id>.db
+// (one event database per tenant). In the container this is a bind mount; locally it is ./data.
+var dataDirectory = Path.GetFullPath(builder.Configuration["Storage:DataDirectory"] ?? "data");
+Directory.CreateDirectory(dataDirectory);
 
-builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));
-builder.Services.AddSingleton<PostgresEventStore>();
-builder.Services.AddSingleton<CommandExecutor>();
+var tenantStores = new TenantStores(dataDirectory);
+builder.Services.AddSingleton(tenantStores);
+builder.Services.AddSingleton(new MasterDb(tenantStores.MasterDbPath));
 
-// The read model is in-memory and shared process-wide: a singleton all queries project over
-// (spec §2.3). It is rebuilt from the event stream on every start; nothing about it is persisted.
-builder.Services.AddSingleton<ReadModelStore>();
+// The slices inject SqliteEventStore / ReadModelStore / CommandExecutor directly and stay
+// tenant-unaware: these scoped factories hand each authenticated request its own tenant's
+// stack, resolved from the token's tenant claim.
+builder.Services.AddScoped(provider => TenantStackFor(provider).Store);
+builder.Services.AddScoped(provider => TenantStackFor(provider).ReadModel);
+builder.Services.AddScoped(provider => TenantStackFor(provider).Executor);
+
+static TenantStack TenantStackFor(IServiceProvider provider)
+{
+    var context = provider.GetRequiredService<IHttpContextAccessor>().HttpContext
+        ?? throw new InvalidOperationException("Tenant-scoped services require an HTTP request.");
+    var tenantId = JwtTokens.RequiredTenantId(context.User);
+    return provider.GetRequiredService<TenantStores>().StackFor(tenantId);
+}
 
 // Registered as a singleton as well as a hosted service so tests can tick it deterministically
 // instead of sleeping through the 1s timer.
@@ -38,8 +53,26 @@ builder.Services.AddHostedService(provider => provider.GetRequiredService<AutoOb
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
 
-builder.Services.AddDevJwtAuthentication(builder.Configuration);
+builder.Services.AddAppJwtAuthentication(builder.Configuration, builder.Environment);
 builder.Services.AddOpenApi();
+
+// Sign-in and sign-up are the only endpoints an outsider can hit, so they get a per-IP budget
+// that is irrelevant to a person and hostile to a credential stuffer. The client IP comes from
+// X-Forwarded-For via the nginx tier (UseForwardedHeaders below).
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy(AuthEndpoints.RateLimitPolicy, context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                // Overridable so the integration tests, which sign in dozens of times a minute
+                // from one address, don't trip it.
+                PermitLimit = builder.Configuration.GetValue("Auth:RateLimitPerMinute", 20),
+                Window = TimeSpan.FromMinutes(1),
+            }));
+});
 
 // Attachments are capped in the handler so we can return the spec's 413; keep the transport limit
 // above that so an oversized upload reaches our check instead of being cut off by Kestrel.
@@ -55,17 +88,29 @@ builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
 
 var app = builder.Build();
 
-await SchemaInitializer.InitializeAsync(app.Services.GetRequiredService<NpgsqlDataSource>());
+await app.Services.GetRequiredService<MasterDb>().InitializeAsync();
+
+// The API is only reachable through the nginx tier (its port is never published), so its
+// X-Forwarded-For is trustworthy; the default loopback-only proxy filter would ignore it and
+// collapse every caller into one rate-limit bucket.
+var forwardedOptions = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor };
+forwardedOptions.KnownNetworks.Clear();
+forwardedOptions.KnownProxies.Clear();
+app.UseForwardedHeaders(forwardedOptions);
 
 app.UseCors();
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
-    app.MapDevTokenEndpoint(builder.Configuration);
 }
+
+// Accounts and sessions
+app.MapAuthEndpoints();
+app.MapAdminEndpoints();
 
 // Commands (spec §7)
 app.MapRegisterControlledItem();

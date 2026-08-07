@@ -1,34 +1,22 @@
-# The dockerized end-to-end environment: an ephemeral postgres (no volume — every run starts
-# from an empty event store), the API, the nginx-served SPA, and the Playwright runner.
+# The dockerized end-to-end environment: the API (ephemeral SQLite data — every run starts with
+# no organizations), the nginx-served SPA, and the Playwright runner. The API runs in Production
+# mode with an explicit signing key: what the e2e suite drives is exactly the deployable stack.
 #
-#   docker compose -f docker-compose.e2e.yml up --build -d postgres api web   # just the stack, web on :8080
+#   docker compose -f docker-compose.e2e.yml up --build -d api web   # just the stack, web on :8080
 #   docker compose -f docker-compose.e2e.yml --profile test up --build --exit-code-from e2e
 #
 # The second form is what CI runs; the e2e container's exit code is the suite's verdict.
 name: as9100-e2e
 
 services:
-  postgres:
-    image: postgres:17
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: as9100
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d as9100"]
-      interval: 2s
-      timeout: 3s
-      retries: 30
-
   api:
     build: ./src/AS9100.Api
     environment:
-      # Development is what maps /auth/dev-token — the stack is not deployable as-is by design.
-      ASPNETCORE_ENVIRONMENT: Development
-      ConnectionStrings__EventStore: Host=postgres;Port=5432;Database=as9100;Username=postgres;Password=postgres
-    depends_on:
-      postgres:
-        condition: service_healthy
+      ASPNETCORE_ENVIRONMENT: Production
+      Storage__DataDirectory: /app/data
+      Auth__SigningKey: e2e-only-signing-key-0123456789abcdef
+      # Each spec registers an organization and signs in repeatedly from one address.
+      Auth__RateLimitPerMinute: "100000"
 
   web:
     build: ./src/web
