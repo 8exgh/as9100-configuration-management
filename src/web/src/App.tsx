@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
+import { OrganizationPanel } from './admin/OrganizationPanel'
 import { UsersPage } from './admin/UsersPage'
 import { ApiError, getLastEventSequence, query } from './api/client'
 import type { ItemDetail, PendingApproval, RegisterRow, SupersededApprovedRevision } from './api/types'
 import { AuthGate } from './auth/AuthGate'
 import { useAuth } from './auth/AuthContext'
+import { OrgLogoProvider, useOrgLogo } from './auth/OrgLogo'
 import { UserNamesProvider } from './auth/UserNames'
 import { ApprovalQueue } from './slices/approvalQueue/ApprovalQueue'
 import { ItemDetailPanel } from './slices/itemDetail/ItemDetail'
@@ -20,13 +22,16 @@ export default function App() {
 
   return (
     <UserNamesProvider>
-      <SignedInApp key={session.userId} />
+      <OrgLogoProvider>
+        <SignedInApp key={session.userId} />
+      </OrgLogoProvider>
     </UserNamesProvider>
   )
 }
 
 function SignedInApp() {
   const { session, signOut, isAdmin } = useAuth()
+  const { logoUrl } = useOrgLogo()
 
   const [view, setView] = useState<View>('register')
   const [register, setRegister] = useState<RegisterRow[]>([])
@@ -87,12 +92,15 @@ function SignedInApp() {
   return (
     <div className="app">
       <header className="app-header">
-        <div>
-          <h1>AS9100 Controlled Item Register</h1>
-          <p className="muted small">
-            {session!.organizationName} · read model at event{' '}
-            <span className="mono">{getLastEventSequence() ?? '—'}</span>
-          </p>
+        <div className="brand">
+          {logoUrl && <img className="org-logo" src={logoUrl} alt={`${session!.organizationName} logo`} />}
+          <div>
+            <h1>AS9100 Controlled Item Register</h1>
+            <p className="muted small">
+              {session!.organizationName} · read model at event{' '}
+              <span className="mono">{getLastEventSequence() ?? '—'}</span>
+            </p>
+          </div>
         </div>
         <div className="session-bar">
           <div className="session-user">
@@ -126,7 +134,10 @@ function SignedInApp() {
       )}
 
       {view === 'users' ? (
-        <UsersPage />
+        <>
+          <OrganizationPanel />
+          <UsersPage />
+        </>
       ) : (
         <>
           {superseded.length > 0 && (

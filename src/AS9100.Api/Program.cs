@@ -111,6 +111,7 @@ if (app.Environment.IsDevelopment())
 // Accounts and sessions
 app.MapAuthEndpoints();
 app.MapAdminEndpoints();
+app.MapOrganizationEndpoints();
 
 // Commands (spec §7)
 app.MapRegisterControlledItem();

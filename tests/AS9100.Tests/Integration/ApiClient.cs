@@ -32,6 +32,19 @@ public sealed class ApiClient(HttpClient http, string userId)
         return await CaptureAsync(await http.PostAsync(url, content));
     }
 
+    /// <summary>Multipart upload with PUT semantics (replace), as the organization logo uses.</summary>
+    public async Task<CommandResponse> PutUploadAsync(string url, string fileName, string contentType, byte[] bytes)
+    {
+        using var content = new MultipartFormDataContent();
+        var file = new ByteArrayContent(bytes);
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
+        content.Add(file, "file", fileName);
+
+        return await CaptureAsync(await http.PutAsync(url, content));
+    }
+
+    public async Task<CommandResponse> DeleteAsync(string url) => await CaptureAsync(await http.DeleteAsync(url));
+
     /// <summary>GET, blocking until this client's most recent write is visible to the read model.</summary>
     public async Task<T> GetAsync<T>(string url)
     {

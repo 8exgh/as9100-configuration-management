@@ -28,9 +28,11 @@ public sealed class MasterDb
     private const string Schema =
         """
         create table if not exists tenants (
-          tenant_id   text not null primary key,
-          name        text not null,
-          created_utc text not null
+          tenant_id         text not null primary key,
+          name              text not null,
+          created_utc       text not null,
+          logo_content_type text,
+          logo              blob
         );
 
         create table if not exists users (
@@ -67,9 +69,25 @@ public sealed class MasterDb
     public async Task InitializeAsync(CancellationToken ct = default)
     {
         await using var connection = await OpenAsync(ct);
-        await using var command = connection.CreateCommand();
-        command.CommandText = "pragma journal_mode=wal;" + Schema;
-        await command.ExecuteNonQueryAsync(ct);
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "pragma journal_mode=wal;" + Schema;
+            await command.ExecuteNonQueryAsync(ct);
+        }
+
+        // Databases created before the logo existed lack its columns; `create table if not exists`
+        // won't add them, so bring those up to the current schema here.
+        await using (var columns = connection.CreateCommand())
+        {
+            columns.CommandText = "select count(*) from pragma_table_info('tenants') where name = 'logo'";
+            if (Convert.ToInt32(await columns.ExecuteScalarAsync(ct)) == 0)
+            {
+                await using var alter = connection.CreateCommand();
+                alter.CommandText =
+                    "alter table tenants add column logo_content_type text; alter table tenants add column logo blob;";
+                await alter.ExecuteNonQueryAsync(ct);
+            }
+        }
     }
 
     /// <summary>
@@ -234,6 +252,30 @@ public sealed class MasterDb
             Guid.Parse(reader.GetString(0)),
             reader.GetString(1),
             DateTimeOffset.Parse(reader.GetString(2), null, System.Globalization.DateTimeStyles.RoundtripKind));
+    }
+
+    /// <summary>Replace the organization's logo; pass nulls to remove it.</summary>
+    public async Task SetTenantLogoAsync(Guid tenantId, string? contentType, byte[]? bytes, CancellationToken ct = default)
+    {
+        await using var connection = await OpenAsync(ct);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "update tenants set logo_content_type = @type, logo = @logo where tenant_id = @id";
+        command.Parameters.AddWithValue("@type", (object?)contentType ?? DBNull.Value);
+        command.Parameters.AddWithValue("@logo", (object?)bytes ?? DBNull.Value);
+        command.Parameters.AddWithValue("@id", tenantId.ToString());
+        await command.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task<(string ContentType, byte[] Bytes)?> GetTenantLogoAsync(Guid tenantId, CancellationToken ct = default)
+    {
+        await using var connection = await OpenAsync(ct);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "select logo_content_type, logo from tenants where tenant_id = @id";
+        command.Parameters.AddWithValue("@id", tenantId.ToString());
+
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct) || reader.IsDBNull(0) || reader.IsDBNull(1)) return null;
+        return (reader.GetString(0), (byte[])reader.GetValue(1));
     }
 
     /// <summary>Every tenant id, for the background processor's sweep across all event databases.</summary>

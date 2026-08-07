@@ -49,7 +49,8 @@ export class ApiError extends Error {
       case 409:
         return `Invalid state transition. ${this.message}`
       case 413:
-        return 'That file is too large (limit is 10 MB).'
+        // The server states the limit ("Attachments are limited to 10 MB." / "Logos are limited to 2 MB.")
+        return this.message || 'That file is too large.'
       case 422:
         return `Segregation of duties: ${this.message}`
       case 504:
@@ -84,15 +85,31 @@ export async function authenticatedJson(path: string): Promise<Record<string, an
   return (await response.json()) as Record<string, any>
 }
 
-/** Authenticated non-command mutation (admin PUT/POST); returns the JSON body. */
-export async function mutate(path: string, method: 'POST' | 'PUT', body: unknown): Promise<Record<string, any>> {
+/** Authenticated non-command mutation (admin PUT/POST/DELETE); returns the JSON body. */
+export async function mutate(
+  path: string,
+  method: 'POST' | 'PUT' | 'DELETE',
+  body?: unknown,
+): Promise<Record<string, any>> {
   const response = await fetch(path, {
     method,
-    headers: headers({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify(body),
+    ...(body === undefined
+      ? { headers: headers() }
+      : { headers: headers({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) }),
   })
   if (!response.ok) throw await toError(response)
   return (await response.json()) as Record<string, any>
+}
+
+/**
+ * Fetches an image (or other blob) through the bearer-authenticated API and returns an object URL
+ * for it, or null on 404. Callers own the URL and must revoke it when done.
+ */
+export async function fetchBlobUrl(path: string): Promise<string | null> {
+  const response = await fetch(path, { headers: headers() })
+  if (response.status === 404) return null
+  if (!response.ok) throw await toError(response)
+  return URL.createObjectURL(await response.blob())
 }
 
 function noteEventSequence(sequence: number | undefined): void {
@@ -131,11 +148,11 @@ export async function command(path: string, body?: unknown): Promise<CommandResu
   return result
 }
 
-export async function upload(path: string, file: File): Promise<CommandResult> {
+export async function upload(path: string, file: File, method: 'POST' | 'PUT' = 'POST'): Promise<CommandResult> {
   const form = new FormData()
   form.append('file', file)
 
-  const response = await fetch(path, { method: 'POST', headers: headers(), body: form })
+  const response = await fetch(path, { method, headers: headers(), body: form })
   if (!response.ok) throw await toError(response)
 
   const result = (await response.json()) as CommandResult

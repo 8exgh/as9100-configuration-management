@@ -30,6 +30,15 @@ body {
 }
 .app-header h1 { margin: 0; font-size: 20px; }
 
+.brand { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.org-logo { height: 44px; max-width: 160px; object-fit: contain; flex: none; }
+
+.org-logo-row { align-items: center; }
+.org-logo-preview {
+  height: 56px; max-width: 200px; object-fit: contain;
+  background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 4px;
+}
+
 .layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; }
 @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
 
